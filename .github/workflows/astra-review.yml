@@ -64,6 +64,7 @@ jobs:
 
           def request(url, token, payload=None):
               headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+              headers.update({"User-Agent": "AstraPRReview/1.0 (GitHub Actions)", "Accept": "application/json"})
               data = json.dumps(payload).encode() if payload is not None else None
               req = urllib.request.Request(url, data=data, headers=headers)
               service = "Xingchi" if url == API else "GitHub"
@@ -72,7 +73,22 @@ jobs:
                       return json.load(response)
               except urllib.error.HTTPError as exc:
                   # Provider errors may contain credentials or the prompt. Never log raw bodies.
-                  raise SystemExit(f"{service} returned HTTP {exc.code}.") from None
+                  detail = exc.read(8192).decode("utf-8", errors="ignore").lower()
+                  hints = {
+                      "network policy": r"cloudflare|blocked|ip (?:address|restriction|not allowed)|region|country|白名单|地区",
+                      "requires Codex client": r"codex.{0,25}(?:only|client|cli)|(?:only|仅支持|仅允许).{0,32}codex",
+                      "account access": r"account|disabled|access denied|permission|forbidden|授权|禁用|权限",
+                      "model access": r"model|模型",
+                      "subscription or balance": r"subscription|balance|insufficient|quota|expired|credit|额度|余额|套餐|过期|订阅",
+                      "key or group": r"api[_ ]?key|group|分组|密钥|令牌",
+                      "stream parameter": r"stream",
+                      "output limit": r"max_output_tokens",
+                      "reasoning parameter": r"effort|reasoning",
+                      "unsupported argument": r"unsupported parameter|unsupported argument|unknown parameter",
+                  }
+                  labels = [label for label, pattern in hints.items() if re.search(pattern, detail)]
+                  category = ", ".join(labels) if labels else "unclassified"
+                  raise SystemExit(f"{service} returned HTTP {exc.code}. Category {category}.") from None
               except (OSError, ValueError):
                   raise SystemExit(f"Invalid or incomplete response from {service}.") from None
 
