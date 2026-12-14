@@ -21,7 +21,8 @@ jobs:
   review:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref_name == github.event.repository.default_branch) ||
-      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      (github.event_name == 'pull_request' && vars.ASTRA_REVIEW_ENABLED == 'true' &&
+       !github.event.pull_request.draft &&
        github.event.pull_request.head.repo.full_name == github.repository &&
        github.event.pull_request.user.login != 'dependabot[bot]')
     runs-on: ubuntu-24.04
@@ -67,18 +68,30 @@ jobs:
               headers.update({"User-Agent": "AstraPRReview/1.0 (GitHub Actions)", "Accept": "application/json"})
               data = json.dumps(payload).encode() if payload is not None else None
               req = urllib.request.Request(url, data=data, headers=headers)
-              service = "Xingchi" if url == API else "GitHub"
+              service = "Xingchi" if token == KEY else "GitHub"
               try:
                   with urllib.request.build_opener(NoRedirect).open(req, timeout=600) as response:
                       return json.load(response)
               except urllib.error.HTTPError as exc:
                   # Provider errors may contain credentials or the prompt. Never log raw bodies.
                   detail = exc.read(8192).decode("utf-8", errors="ignore").lower()
+                  if not PR and url == API and exc.code in (400, 403, 404):
+                      # A manual connectivity check can distinguish missing access from a bad request.
+                      try:
+                          catalog = request("https://api.xingchiapi.com/v1/models", KEY)
+                          names = [entry["id"] for entry in catalog.get("data", [])]
+                          variants = sorted(name for name in names if re.fullmatch(r"gpt-6\.3-astra(?:-\d{4}-\d\d-\d\d)?", name))
+                          print("Astra catalog match=" + (", ".join(variants) or "absent"))
+                      except (SystemExit, KeyError, AttributeError, TypeError):
+                          print("Astra catalog match=unknown")
                   hints = {
+                      "model not permitted": r"model.{0,50}(?:not allowed|not permitted|forbidden|denied|not authorized|restricted|access|unavailable)|(?:do not have access|not authorized|access denied|permission to use).{0,50}model|无权|不允许.{0,12}模型|模型.{0,12}不允许",
+                      "unsupported model": r"model.{0,20}(?:not supported|unsupported|does not exist|not found)|unsupported model|model_not_found|不支持.{0,12}模型|模型.{0,12}不支持",
+                      "routing": r"no available|no eligible|no route|no upstream|no account|无可用|暂无可用",
                       "network policy": r"cloudflare|blocked|ip (?:address|restriction|not allowed)|region|country|白名单|地区",
                       "requires Codex client": r"codex.{0,25}(?:only|client|cli)|(?:only|仅支持|仅允许).{0,32}codex",
                       "account access": r"account|disabled|access denied|permission|forbidden|授权|禁用|权限",
-                      "model access": r"model|模型",
+                      "model reference": r"model|模型",
                       "subscription or balance": r"subscription|balance|insufficient|quota|expired|credit|额度|余额|套餐|过期|订阅",
                       "key or group": r"api[_ ]?key|group|分组|密钥|令牌",
                       "stream parameter": r"stream",
