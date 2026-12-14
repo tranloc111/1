@@ -23,7 +23,7 @@ jobs:
           model: gpt-6.3-astra
           effort: max
           permission-profile: ':read-only'
-          codex-args: '["--skip-git-repo-check", "--ephemeral", "--disable", "shell_tool", "--disable", "apps", "--disable", "image_generation"]'
+          codex-args: '["--skip-git-repo-check", "--ephemeral"]'
           prompt: |
             Use no tools. In one sentence describe the bug in this example.
             def add(a, b):
